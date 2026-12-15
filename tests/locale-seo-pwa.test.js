@@ -221,6 +221,51 @@ test('мобильная заглушка: портал кликабелен п�
   assert.equal(portalHref('en'), 'https://ecomsys.github.io/cosmic-games/en/');
 });
 
+test('fullscreen welcome sits above the desktop portal, below the mobile gate', () => {
+  const css = read('src/styles/main.css');
+  const html = read('index.html');
+  // Both fixed layers are direct children of <body>, so their z-index values
+  // compare in one stacking context: #app (1) < portal (90) < welcome (95)
+  // < gate panel (100) < gated portal lift (101). The welcome must cover the
+  // portal on desktop; it is force-hidden while gated, and the gated portal
+  // lift keeps the mobile gate link above everything.
+  const portalZ = Number(css.match(/\.portal-link \{[^}]*z-index:\s*(\d+)/s)?.[1]);
+  const welcomeZ = Number(css.match(/\.fs-welcome \{[^}]*z-index:\s*(\d+)/s)?.[1]);
+  const gateZ = Number(css.match(/\.desktop-gate\s*\{[^}]*z-index:\s*(\d+)/s)?.[1]);
+  const gatedZ = Number(css.match(/body\.is-gated \.portal-link\s*\{[^}]*z-index:\s*(\d+)/s)?.[1]);
+  assert.ok(portalZ < welcomeZ, `welcome ${welcomeZ} не выше портала ${portalZ}`);
+  assert.ok(welcomeZ < gateZ, `welcome ${welcomeZ} не ниже заглушки ${gateZ}`);
+  assert.ok(gatedZ > gateZ, `портал на заглушке ${gatedZ} не выше заглушки ${gateZ}`);
+  assert.match(css, /\.is-gated \.fs-welcome \{\s*display: none !important;/);
+  // The welcome element stays a body-level sibling of the portal link, so
+  // the comparison above is a real stacking-context comparison.
+  const portalAt = html.indexOf('class="portal-link"');
+  const welcomeAt = html.indexOf('id="fs-welcome"');
+  const mainCloseAt = html.indexOf('</main>');
+  assert.ok(portalAt > -1 && portalAt < mainCloseAt, 'портал вне #app');
+  assert.ok(welcomeAt > mainCloseAt, 'welcome вне #app');
+});
+
+test('кнопка Settings в главном меню имеет ту же постоянную основу, что и Campaign', () => {
+  const html = read('index.html');
+  const campaign = html.match(/<button[^>]*id="btn-campaign"[^>]*>/)?.[0] ?? '';
+  const settings = html.match(/<button[^>]*id="btn-settings"[^>]*>/)?.[0] ?? '';
+  assert.ok(campaign && settings, 'обе кнопки строки меню не найдены');
+  assert.match(campaign, /class="btn btn-secondary"/);
+  assert.match(settings, /class="btn btn-secondary"/, 'Settings без btn-secondary в обычном состоянии прозрачен (btn-ghost)');
+  assert.doesNotMatch(settings, /btn-ghost/);
+  // Click wiring (by id in screens.js) and localization stay untouched.
+  assert.match(settings, /data-i18n="settings"/);
+  const css = read('src/styles/main.css');
+  // The persistent (non-hover) appearance comes from .btn + .btn-secondary;
+  // hover only enhances it, focus/active/disabled live on .btn.
+  assert.match(css, /\.btn-secondary \{\s*background: rgba\(20, 30, 52, 0\.6\);/);
+  assert.match(css, /\.btn-secondary:hover \{/);
+  assert.match(css, /\.btn:focus-visible \{/);
+  assert.match(css, /\.btn:active \{/);
+  assert.match(css, /\.btn:disabled \{/);
+});
+
 test('переводы обновления и SEO есть в обоих языках', () => {
   for (const key of ['seoTitle', 'seoDescription', 'updateAvailableTitle', 'updateAvailableText', 'updateNow', 'updateLater']) {
     assert.ok(t('ru', key) !== key, `ru.${key} отсутствует`);

@@ -94,6 +94,44 @@ try {
   check('Fresh audio defaults Music 25% / SFX 50%', en.musicDefault === 0.25 && en.sfxDefault === 0.5, JSON.stringify(en));
   check('CDN_TRACKS loaded (15 tracks, ecomsys v1.0.0 tracks/)', en.tracks === 15 && en.track0.includes('@v1.0.0/tracks/'), en.track0);
 
+  // ---------- Portal under fullscreen welcome; Settings == Campaign ----------
+  // Mouse stays at the top-left corner of the viewport (away from both menu
+  // buttons) so the computed styles below are the pre-hover appearance.
+  await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 600, y: 860 });
+  const layerProbe = await ev(`(() => {
+    const link = document.querySelector('.portal-link');
+    const r = link.getBoundingClientRect();
+    const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    const fs = document.getElementById('fs-welcome');
+    const pick = (el) => { const s = getComputedStyle(el); return {
+      backgroundColor: s.backgroundColor, backgroundImage: s.backgroundImage,
+      borderTopColor: s.borderTopColor, borderTopWidth: s.borderTopWidth,
+      borderRadius: s.borderRadius, color: s.color, fontSize: s.fontSize,
+      fontWeight: s.fontWeight, padding: s.padding, height: Math.round(el.getBoundingClientRect().height),
+    }; };
+    const campaign = document.getElementById('btn-campaign');
+    const settings = document.getElementById('btn-settings');
+    return {
+      fsVisible: !fs.hidden,
+      hitTag: hit?.tagName ?? null,
+      hitInFs: Boolean(fs.contains(hit)),
+      hitIsPortal: hit === link || link.contains(hit),
+      portalZ: getComputedStyle(link).zIndex,
+      fsZ: getComputedStyle(fs).zIndex,
+      campaignClass: campaign.className, settingsClass: settings.className,
+      campaign: pick(campaign), settings: pick(settings),
+      settingsBgTransparent: getComputedStyle(settings).backgroundColor === 'rgba(0, 0, 0, 0)'
+        && getComputedStyle(settings).backgroundImage === 'none',
+    };
+  })()`);
+  check('Fullscreen welcome covers the portal link (hit test before OK)',
+    layerProbe.fsVisible && layerProbe.hitInFs && !layerProbe.hitIsPortal
+    && Number(layerProbe.fsZ) > Number(layerProbe.portalZ), JSON.stringify(layerProbe));
+  check('Settings pre-hover style equals Campaign (bg/border/type/padding/radius)',
+    layerProbe.settingsClass === layerProbe.campaignClass
+    && !layerProbe.settingsBgTransparent
+    && JSON.stringify(layerProbe.settings) === JSON.stringify(layerProbe.campaign), JSON.stringify(layerProbe));
+
   // ---------- PWA install prompt (controlled browser event) ----------
   const installState = await ev(`(async () => {
     const manager = window.__cosmicBilliards.installManager;
@@ -140,13 +178,21 @@ try {
   // Dismiss welcome via OK (real click path) then verify sessionStorage behaviour
   await ev(`document.getElementById('fs-welcome-ok').click()`);
   await sleep(400);
-  const afterOk = await ev(`(() => ({
-    hidden: document.getElementById('fs-welcome').hidden,
-    session: sessionStorage.getItem('cosmic-billiards.fsWelcome.v1'),
-    full: Boolean(document.fullscreenElement),
-  }))()`);
+  const afterOk = await ev(`(() => {
+    const link = document.querySelector('.portal-link');
+    const r = link.getBoundingClientRect();
+    const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    return {
+      hidden: document.getElementById('fs-welcome').hidden,
+      session: sessionStorage.getItem('cosmic-billiards.fsWelcome.v1'),
+      full: Boolean(document.fullscreenElement),
+      hitIsPortal: hit === link || link.contains(hit),
+    };
+  })()`);
   check('OK dismisses welcome, sets sessionStorage, attempts fullscreen',
     afterOk.hidden && afterOk.session === '1', JSON.stringify(afterOk));
+  check('After dismissal the portal link is topmost again (hit test)',
+    afterOk.hitIsPortal, JSON.stringify(afterOk));
   if (afterOk.full) await ev(`document.exitFullscreen().catch(()=>{})`);
   await sleep(300);
 
@@ -284,6 +330,8 @@ try {
       cardless: !document.querySelector('.gate-card') && getComputedStyle(inner).backgroundColor === 'rgba(0, 0, 0, 0)' && getComputedStyle(inner).borderTopWidth === '0px',
       portalRect: { x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height) },
       portalDisplay: getComputedStyle(link).display,
+      portalHit: (() => { const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return hit === link || link.contains(hit); })(),
+      fsHidden: document.getElementById('fs-welcome').hidden || getComputedStyle(document.getElementById('fs-welcome')).display === 'none',
       portalText: link.textContent.trim(),
       arrowFilled: Boolean(arrowPath && arrowPath.getAttribute('fill')),
       arrowLeftOfText: Boolean(arrow && link.querySelector('span') && arrow.getBoundingClientRect().right <= link.querySelector('span').getBoundingClientRect().left + 1),
@@ -302,6 +350,7 @@ try {
     && mobEn.textBelowBadge && mobEn.text.includes('keyboard and mouse')
     && mobEn.portalRect.x <= 24 && mobEn.portalRect.y <= 24 && mobEn.portalRect.w >= 44 && mobEn.portalRect.h >= 44
     && mobEn.portalDisplay !== 'none' && mobEn.portalText === 'Go to Universe'
+    && mobEn.portalHit && mobEn.fsHidden
     && mobEn.arrowFilled && mobEn.arrowLeftOfText
     && !mobEn.gateLangSwitch && mobEn.cardless
     && !mobEn.overlap && mobEn.noHScroll, JSON.stringify(mobEn));

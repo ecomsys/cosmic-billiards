@@ -19,7 +19,7 @@
  * cache-first, which is safe because their URLs change with every build.
  */
 
-const CACHE_VERSION = 'v10';
+const CACHE_VERSION = 'v11';
 const CACHE_NAME = `cosmic-billiards-${CACHE_VERSION}`;
 
 const PRECACHE = ['__PRECACHE__'];

@@ -2021,8 +2021,15 @@ body.is-gated .portal-link {
 }
 
 /* --- Fullscreen welcome --------------------------------------------------- */
+/* Layer stack (fixed elements, all direct children of <body>): the pause
+   overlay sits in #app at z-index 40, the desktop portal link is fixed at
+   z-index 90, and this welcome must cover that link — so it sits above the
+   portal at 95, but still below the mobile gate panel (100) and the
+   gated portal lift (101), which keep the gate link on top. While this
+   welcome is up the portal is neither visible nor clickable; once it is
+   dismissed the link behaves normally again. */
 .fs-welcome {
-  position: fixed; inset: 0; z-index: 80;
+  position: fixed; inset: 0; z-index: 95;
   display: grid; place-items: center; padding: 22px;
   background: radial-gradient(700px 480px at 50% 30%, rgba(91, 216, 255, 0.1), transparent 65%), rgba(3, 5, 12, 0.66);
   backdrop-filter: blur(10px);
