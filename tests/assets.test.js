@@ -70,7 +70,7 @@ test('PWA manifest подключён и описывает установимо
   assert.doesNotMatch(html, /styles\/main\.css/, 'CSS импортируется из main.js и собирается Vite');
 
   const manifest = JSON.parse(readFileSync(new URL('public/manifest.webmanifest', root), 'utf8'));
-  assert.equal(manifest.name, 'Cosmic Billiards');
+  assert.equal(manifest.name, 'Billiards');
   assert.equal(manifest.short_name, 'Billiards');
   assert.equal(manifest.display, 'standalone');
   assert.equal(manifest.start_url, './');

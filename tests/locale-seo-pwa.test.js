@@ -134,7 +134,7 @@ test('миграция прогресса не теряет данные кам�
 
 test('PWA: один актуальный манифест, 20 столов, без дубля site.webmanifest', () => {
   const manifest = JSON.parse(read('public/manifest.webmanifest'));
-  assert.equal(manifest.name, 'Cosmic Billiards');
+  assert.equal(manifest.name, 'Billiards');
   assert.equal(manifest.short_name, 'Billiards');
   assert.equal(manifest.id, './');
   assert.equal(manifest.start_url, './');
