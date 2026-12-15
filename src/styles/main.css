@@ -1,0 +1,2067 @@
+/* =========================================================================
+   Cosmic Billiards — interface design system
+   Desktop-only. Below 768 CSS px the game is replaced by a dedicated gate.
+   ========================================================================= */
+
+:root {
+  /* Shared corner grid for the two top-corner controls of the main menu:
+     the portal button (fixed, top-left) and the language switch (topbar,
+     top-right). One source of truth so both keep identical distances from
+     the top and side edges at every viewport width. */
+  --corner-inset-x: clamp(20px, 2.4vw, 28px);
+  --corner-inset-y: clamp(20px, 2.6vh, 28px);
+  /* Menu screen padding, lifted to variables so the topbar can be pinned
+     to the corner grid above. The top inset is floored by the corner inset
+     so the computed pin margin below never goes negative. */
+  --menu-pad-x: clamp(22px, 3.6vw, 58px);
+  --menu-pad-y: clamp(var(--corner-inset-y), 3.4vh, 34px);
+
+  /* Surfaces */
+  --bg: #04060e;
+  --line: rgba(125, 170, 235, 0.16);
+  --line-strong: rgba(125, 195, 255, 0.34);
+
+  /* Type */
+  --text: #eef4ff;
+  --text-dim: #a7b6d4;
+  --text-faint: #6d7e9e;
+
+  /* Accents */
+  --cyan: #5bd8ff;
+  --violet: #a78bfa;
+  --gold: #ffc76b;
+  --danger: #ff6f7d;
+
+  /* Geometry */
+  --radius-xl: 26px;
+  --radius-lg: 20px;
+  --radius-md: 14px;
+  --hud-height: 78px;
+
+  --shadow-lg: 0 40px 90px rgba(0, 0, 0, 0.6);
+
+  --font: "Inter", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+  --ease-out: cubic-bezier(0.22, 0.8, 0.3, 1);
+  --ease-spring: cubic-bezier(0.3, 1.35, 0.5, 1);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  overflow-x: hidden;
+  overscroll-behavior: none;
+}
+
+body {
+  overflow-y: hidden;
+}
+
+/* On the mobile gate the page must be able to scroll horizontally when the
+   viewport is narrower than the gate's 320px minimum (see .desktop-gate).
+   The viewport scroller is <html>, so it carries overflow-x: auto while
+   gated, and <body> must stay overflow: visible — a non-visible overflow
+   on body stops the viewport propagation. The app is display:none on the
+   gate, so nothing else can overflow. */
+/* NOTE: on <body> BOTH axes must stay visible — when one axis is hidden/
+   scroll/auto and the other is visible, the visible axis computes to
+   auto, which clips the gate's horizontal overflow instead of letting
+   the viewport scroll. <html> (the viewport scroller) keeps overflow-y:
+   hidden so no vertical scrollbar appears; the gate is exactly one
+   viewport tall and the app is display:none, so nothing overflows
+   vertically anyway. */
+html.is-gated {
+  overflow-x: auto;
+  overflow-y: hidden;
+  /* No reserved scrollbar gutter: the gate never scrolls vertically, and
+     a stable gutter would shrink the 320px client width by the scrollbar
+     width (22px in the emulated mobile Chrome), making the 320px minimum
+     look like horizontal overflow at exactly 320px viewports. */
+  scrollbar-gutter: auto;
+}
+
+body.is-gated {
+  overflow: visible;
+  /* Height follows <html> (100%) while gated; see the mobile media query. */
+  /* Height must follow the viewport while gated: the base rule sets
+     height:100%, and on the gate the page is exactly one viewport tall. */
+  height: 100dvh;
+  max-height: 100dvh;
+}
+
+body {
+  background:
+    radial-gradient(1100px 700px at 10% -12%, rgba(64, 118, 255, 0.2), transparent 62%),
+    radial-gradient(900px 640px at 96% 108%, rgba(150, 90, 255, 0.17), transparent 62%),
+    radial-gradient(700px 500px at 50% 50%, rgba(20, 40, 80, 0.35), transparent 70%),
+    linear-gradient(180deg, #05070f 0%, #04060e 55%, #03040a 100%);
+  color: var(--text);
+  font-family: var(--font);
+  font-size: 15px;
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+/* Starfield and meteors live behind everything. */
+#starfield,
+#meteors {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 0;
+  pointer-events: none;
+}
+
+/* Soft cinematic vignette above the background, below the UI.
+   It must stay under #app (z-index: 1): with a higher z-index it painted
+   over the whole interface and visibly dimmed the corner controls
+   (language switch, portal button), no matter how bright their own
+   styles were. z-index: 0 keeps it over the starfield canvases (also
+   z-index: 0, earlier in the document) and under every UI layer. */
+body::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  box-shadow: inset 0 0 220px rgba(0, 0, 0, 0.72);
+}
+
+[hidden] {
+  display: none !important;
+}
+
+#app {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
+}
+
+/* --- Screens and transitions ------------------------------------------- */
+
+/* All screens share one absolutely positioned layer, so switching them only
+   animates opacity and transform: no display toggling, no reflow and no
+   canvas resize happens during a transition. */
+.screen {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  opacity: 0;
+  transform: translateY(12px);
+  pointer-events: none;
+  overflow: hidden;
+  transition: opacity 240ms var(--ease-out), transform 240ms var(--ease-out);
+  will-change: opacity, transform;
+}
+
+.screen.is-active {
+  opacity: 1;
+  transform: none;
+  pointer-events: auto;
+  z-index: 2;
+}
+
+/* The outgoing screen keeps painting while it fades out; it is inert and
+   cannot be scrolled or clicked. */
+.screen.is-leaving {
+  opacity: 0;
+  transform: translateY(-8px);
+  pointer-events: none;
+  z-index: 1;
+  overflow: hidden;
+}
+
+/* --- Typography helpers ------------------------------------------------- */
+
+.eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.32em;
+  text-transform: uppercase;
+  color: var(--cyan);
+  opacity: 0.9;
+}
+
+.eyebrow::before {
+  content: "";
+  width: 26px;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, var(--cyan));
+}
+
+.star-glyph {
+  color: var(--gold);
+  text-shadow: 0 0 12px rgba(255, 199, 107, 0.55);
+}
+
+/* --- Buttons ------------------------------------------------------------ */
+
+.btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 12px 22px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: linear-gradient(180deg, rgba(32, 45, 74, 0.72), rgba(15, 23, 41, 0.82));
+  color: var(--text);
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  cursor: pointer;
+  overflow: hidden;
+  user-select: none;
+  transition:
+    transform 0.2s var(--ease-out),
+    border-color 0.2s ease,
+    background 0.2s ease,
+    box-shadow 0.2s ease,
+    color 0.2s ease;
+}
+
+.btn > * {
+  position: relative;
+  z-index: 1;
+}
+
+.btn:hover {
+  transform: translateY(-2px);
+  border-color: var(--line-strong);
+  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.42);
+}
+
+.btn:active {
+  transform: translateY(0) scale(0.985);
+  transition-duration: 0.08s;
+}
+
+.btn:focus-visible {
+  outline: 2px solid var(--cyan);
+  outline-offset: 3px;
+}
+
+.btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+  transform: none;
+}
+
+.btn-primary {
+  border-color: transparent;
+  background: linear-gradient(135deg, #3ecbf6 0%, #7bd7ff 44%, #a78bfa 100%);
+  color: #04121d;
+  box-shadow:
+    0 12px 34px rgba(61, 200, 246, 0.28),
+    inset 0 1px 0 rgba(255, 255, 255, 0.55);
+}
+
+.btn-primary::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(115deg, transparent 18%, rgba(255, 255, 255, 0.5) 46%, transparent 72%);
+  transform: translateX(-130%);
+  transition: transform 0.7s ease;
+  pointer-events: none;
+}
+
+.btn-primary:hover {
+  box-shadow:
+    0 18px 46px rgba(61, 200, 246, 0.42),
+    inset 0 1px 0 rgba(255, 255, 255, 0.6);
+}
+
+.btn-primary:hover::after {
+  transform: translateX(130%);
+}
+
+.btn-secondary {
+  background: rgba(20, 30, 52, 0.6);
+  backdrop-filter: blur(12px);
+  color: var(--text);
+}
+
+.btn-secondary:hover {
+  background: rgba(30, 44, 74, 0.78);
+}
+
+.btn-ghost {
+  border-color: transparent;
+  background: transparent;
+  color: var(--text-dim);
+}
+
+.btn-ghost:hover {
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text);
+  box-shadow: none;
+}
+
+.btn-lg {
+  min-width: 250px;
+  padding: 17px 30px;
+  border-radius: 16px;
+  font-size: 14.5px;
+}
+
+.btn-icon {
+  width: 42px;
+  height: 42px;
+  padding: 0;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text-dim);
+}
+
+.btn-icon:hover {
+  color: var(--text);
+  background: rgba(91, 216, 255, 0.12);
+  border-color: rgba(91, 216, 255, 0.4);
+}
+
+.btn-icon[aria-pressed="true"] {
+  color: var(--cyan);
+  background: rgba(91, 216, 255, 0.14);
+  border-color: rgba(91, 216, 255, 0.42);
+}
+
+.icon {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.9;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.btn-lg .icon {
+  width: 19px;
+  height: 19px;
+}
+
+/* Fullscreen button: the icon mirrors the real browser state. */
+.btn-icon .icon-collapse { display: none; }
+.btn-icon[aria-pressed="true"] .icon-expand { display: none; }
+.btn-icon[aria-pressed="true"] .icon-collapse { display: block; }
+
+/* --- Language badge ----------------------------------------------------- */
+
+.lang-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: rgba(9, 14, 27, 0.72);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.36), inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  backdrop-filter: blur(14px);
+}
+
+/* Main-menu switch only: solid surface (no backdrop blur). The actual
+   dimming came from the body::after vignette painting over the UI — now
+   fixed at the source; see that rule. */
+#screen-menu .lang-badge {
+  border-color: var(--line-strong);
+  background: #0b1224;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.1);
+  backdrop-filter: none;
+}
+
+/* Inactive option on the main menu reads at full-strength dim text
+   instead of the faint tone meant for secondary labels elsewhere. */
+#screen-menu .lang-badge .lang-option {
+  color: var(--text-dim);
+}
+#screen-menu .lang-badge .lang-option.is-active,
+#screen-menu .lang-badge .lang-option[aria-pressed="true"] {
+  color: #04121d;
+}
+
+.lang-option {
+  appearance: none;
+  border: 0;
+  padding: 7px 15px;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-faint);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  cursor: pointer;
+  transition: color 0.18s ease, background 0.22s ease, box-shadow 0.22s ease;
+}
+
+.lang-option:hover {
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.06);
+}
+
+#screen-menu .lang-badge .lang-option:hover {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.lang-option.is-active,
+.lang-option[aria-pressed="true"] {
+  color: #04121d;
+  background: linear-gradient(135deg, #7bd7ff, #a78bfa);
+  box-shadow: 0 4px 16px rgba(91, 216, 255, 0.35);
+}
+
+.lang-option:focus-visible {
+  outline: 2px solid var(--cyan);
+  outline-offset: 2px;
+}
+
+/* --- Main menu ---------------------------------------------------------- */
+
+#screen-menu {
+  padding: var(--menu-pad-y) var(--menu-pad-x) clamp(18px, 2.6vh, 28px);
+  background:
+    radial-gradient(900px 520px at 78% 38%, rgba(91, 216, 255, 0.08), transparent 65%),
+    radial-gradient(700px 420px at 18% 90%, rgba(167, 139, 250, 0.08), transparent 65%);
+}
+
+.topbar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 20px;
+  flex: none;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.brand-mark {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 13px;
+  background: linear-gradient(145deg, #7bd7ff, #a78bfa 72%);
+  color: #04121d;
+  font-size: 13.5px;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  box-shadow: 0 10px 26px rgba(91, 216, 255, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.55);
+}
+
+.brand-text {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.brand-name {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+}
+
+.brand-sub {
+  font-size: 9.5px;
+  font-weight: 500;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--text-faint);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.menu-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1.12fr) minmax(300px, 0.88fr);
+  align-items: center;
+  gap: clamp(20px, 3vw, 48px);
+  width: 100%;
+  max-width: 1160px;
+  flex: 1;
+  min-height: 0;
+  margin: 0 auto;
+  padding: clamp(10px, 2vh, 26px) 0 0;
+}
+
+.menu-hero {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  min-width: 0;
+}
+
+.menu-title {
+  display: flex;
+  flex-direction: column;
+  margin: clamp(8px, 1.4vh, 18px) 0 0;
+  font-size: clamp(68px, calc(5vw + 6.4vh), 132px);
+  font-weight: 800;
+  line-height: 0.84;
+  letter-spacing: -0.05em;
+  background: linear-gradient(102deg, #ffffff 12%, #b9ecff 46%, #c4b5fd 96%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.menu-title span {
+  margin-top: 0.26em;
+  font-size: 0.52em;
+  font-weight: 300;
+  letter-spacing: 0.26em;
+  text-transform: uppercase;
+  line-height: 1;
+  background: linear-gradient(90deg, #9fe6ff, #c9b8ff);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.tagline {
+  max-width: 480px;
+  margin: clamp(16px, 2.4vh, 26px) 0 clamp(22px, 3.2vh, 36px);
+  color: var(--text-dim);
+  font-size: 15px;
+  line-height: 1.65;
+}
+
+.menu-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 11px;
+  width: min(100%, 360px);
+}
+
+.menu-actions-row {
+  display: flex;
+  gap: 10px;
+}
+
+.menu-actions-row .btn {
+  flex: 1;
+  min-width: 0;
+}
+
+.install-button {
+  flex: none;
+}
+
+.install-unavailable {
+  margin: 0;
+  color: var(--text-faint);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.menu-hints {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 20px;
+  margin-top: clamp(24px, 4vh, 44px);
+  color: var(--text-faint);
+  font-size: 11.5px;
+  letter-spacing: 0.02em;
+}
+
+.hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+kbd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 26px;
+  padding: 4px 7px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-bottom-color: rgba(255, 255, 255, 0.2);
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text-dim);
+  font-family: inherit;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+}
+
+.menu-aside {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: clamp(14px, 2.2vh, 24px);
+  min-width: 0;
+}
+
+.logo-stage {
+  position: relative;
+  display: grid;
+  place-items: center;
+  margin: calc(-4% - 1vh) 0;
+  isolation: isolate;
+}
+
+.logo-stage::before {
+  content: "";
+  position: absolute;
+  width: 74%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(91, 216, 255, 0.2), rgba(167, 139, 250, 0.08) 45%, transparent 68%);
+  filter: blur(24px);
+  z-index: -1;
+}
+
+.menu-logo {
+  display: block;
+  width: min(87%, 420px);
+  height: auto;
+  transform: rotate(-2.5deg);
+  filter: drop-shadow(0 26px 44px rgba(0, 0, 0, 0.5)) drop-shadow(0 0 34px rgba(73, 214, 255, 0.14));
+  pointer-events: none;
+  user-select: none;
+}
+
+.progress-card {
+  position: relative;
+  align-self: center;
+  width: 75%;
+  padding: clamp(13px, 1.8vh, 18px) clamp(13px, 1.5vw, 18px);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: linear-gradient(158deg, rgba(22, 32, 57, 0.86), rgba(7, 11, 22, 0.9));
+  box-shadow: var(--shadow-lg), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  backdrop-filter: blur(18px);
+  overflow: hidden;
+}
+
+.progress-card::before {
+  content: "";
+  position: absolute;
+  top: -60%;
+  right: -30%;
+  width: 70%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(91, 216, 255, 0.16), transparent 65%);
+  pointer-events: none;
+}
+
+.progress-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: clamp(9px, 1.4vh, 14px);
+}
+
+.progress-head h3 {
+  margin: 0;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  color: var(--text-faint);
+}
+
+.stars-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px;
+  border: 1px solid rgba(255, 199, 107, 0.24);
+  border-radius: 999px;
+  background: rgba(255, 199, 107, 0.08);
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: #ffe0a8;
+}
+
+.progress-hero {
+  display: flex;
+  align-items: center;
+  gap: clamp(9px, 1.2vw, 14px);
+  min-width: 0;
+}
+
+.progress-number {
+  font-size: clamp(30px, 3.3vh, 40px);
+  font-weight: 800;
+  line-height: 0.92;
+  letter-spacing: -0.05em;
+  font-variant-numeric: tabular-nums;
+  background: linear-gradient(135deg, #ffffff, #8fe3ff 55%, #b7a4ff);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.progress-hero-text {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.progress-current-label {
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--text-faint);
+}
+
+.progress-current-name {
+  font-size: 15px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.progress-rows {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 7px;
+  margin-top: clamp(10px, 1.5vh, 15px);
+}
+
+.progress-row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: 7px 9px;
+  border: 1px solid rgba(255, 255, 255, 0.05);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.032);
+}
+
+.progress-row > span {
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--text-faint);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.progress-row > strong {
+  font-size: 14px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.progress-bar {
+  height: 5px;
+  margin-top: clamp(10px, 1.5vh, 14px);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+}
+
+.progress-fill {
+  width: 0;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, var(--cyan), var(--violet));
+  box-shadow: 0 0 14px rgba(91, 216, 255, 0.55);
+  transition: width 0.5s var(--ease-out);
+}
+
+.progress-sub {
+  margin: 6px 0 0;
+  font-size: 10px;
+  color: var(--text-faint);
+  font-variant-numeric: tabular-nums;
+}
+
+/* --- Level select ------------------------------------------------------- */
+
+#screen-levels {
+  padding: clamp(20px, 3vh, 30px) clamp(22px, 3.4vw, 56px) 34px;
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+
+.section-head {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 18px;
+  width: 100%;
+  max-width: 1400px;
+  margin: 0 auto clamp(18px, 2.6vh, 26px);
+}
+
+.section-head .btn-back {
+  justify-self: start;
+}
+
+.section-title {
+  text-align: center;
+  min-width: 0;
+}
+
+.section-title h2 {
+  margin: 0;
+  font-size: clamp(22px, 2.4vw, 30px);
+  font-weight: 700;
+  letter-spacing: -0.015em;
+}
+
+.section-sub {
+  margin: 6px 0 0;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: var(--text-faint);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.stars-total {
+  justify-self: end;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 16px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.04);
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-dim);
+  white-space: nowrap;
+}
+
+.level-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(212px, 1fr));
+  gap: clamp(12px, 1.4vw, 18px);
+  width: 100%;
+  max-width: 1400px;
+  margin: 0 auto;
+}
+
+.level-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: linear-gradient(165deg, rgba(23, 33, 58, 0.82), rgba(8, 12, 24, 0.88));
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  overflow: hidden;
+  transition: transform 0.2s var(--ease-out), border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.level-card::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(280px 110px at 50% 0, rgba(91, 216, 255, 0.16), transparent 72%);
+  opacity: 0;
+  transition: opacity 0.25s ease;
+  pointer-events: none;
+}
+
+.level-card:hover::before {
+  opacity: 1;
+}
+
+.level-card:hover:not(.is-locked) {
+  transform: translateY(-4px);
+  border-color: rgba(125, 200, 255, 0.5);
+  box-shadow: 0 22px 46px rgba(0, 0, 0, 0.5);
+}
+
+.level-card:focus-visible {
+  outline: 2px solid var(--cyan);
+  outline-offset: 3px;
+}
+
+.level-card canvas {
+  display: block;
+  width: 100%;
+  height: clamp(92px, 12vh, 112px);
+  border-radius: 11px;
+  background: #05080f;
+}
+
+.level-meta {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin-top: 10px;
+  min-width: 0;
+}
+
+.level-index {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 25px;
+  height: 25px;
+  border-radius: 8px;
+  background: rgba(91, 216, 255, 0.14);
+  color: var(--cyan);
+  font-size: 11.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.level-title {
+  flex: 1;
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.level-stars {
+  flex: none;
+  font-size: 10px;
+  letter-spacing: 1.6px;
+  color: rgba(255, 255, 255, 0.16);
+}
+
+.level-stars .earned {
+  color: var(--gold);
+  text-shadow: 0 0 10px rgba(255, 199, 107, 0.55);
+}
+
+.level-sub {
+  margin: 6px 0 0;
+  font-size: 11px;
+  color: var(--text-faint);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.level-card.is-locked {
+  cursor: not-allowed;
+  filter: saturate(0.35) brightness(0.82);
+}
+
+.level-lock {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 9px;
+  background: rgba(4, 6, 12, 0.72);
+  backdrop-filter: blur(4px);
+  color: var(--text-dim);
+  pointer-events: none;
+}
+
+.lock-icon {
+  position: relative;
+  width: 11px;
+  height: 8px;
+  margin-top: 5px;
+  border: 1.6px solid currentColor;
+  border-radius: 2px;
+}
+
+.lock-icon::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: -6px;
+  width: 6px;
+  height: 6px;
+  border: 1.6px solid currentColor;
+  border-bottom: 0;
+  border-radius: 5px 5px 0 0;
+  transform: translateX(-50%);
+}
+
+/* --- Game HUD ----------------------------------------------------------- */
+
+#screen-game {
+  position: absolute;
+  overflow: hidden;
+  transform: none;
+}
+
+.hud {
+  position: relative;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: clamp(12px, 1.5vw, 22px);
+  flex: none;
+  height: var(--hud-height);
+  padding: 0 clamp(14px, 2vw, 26px);
+  border-bottom: 1px solid var(--line);
+  background: linear-gradient(180deg, rgba(9, 13, 26, 0.94), rgba(9, 13, 26, 0.6));
+  backdrop-filter: blur(16px);
+}
+
+.hud-block {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.hud-label {
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--text-faint);
+}
+
+.hud-table {
+  flex: none;
+  min-width: 130px;
+  max-width: 240px;
+}
+
+.hud-table-row {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  min-width: 0;
+}
+
+.hud-table-row strong {
+  flex: none;
+  font-size: 19px;
+  font-weight: 800;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  color: var(--cyan);
+}
+
+.hud-table-row span {
+  min-width: 0;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--text-dim);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* On wide desktops the timer is optically centred on the bar. Narrower
+   desktops let it sit in the free space between the table and the ball tray,
+   which is the only way ten ball chips and three buttons can share 768 px
+   without overlapping. */
+.hud-timer-block {
+  flex: 1;
+  align-items: center;
+  text-align: center;
+}
+
+@media (min-width: 1120px) {
+  .hud-timer-block {
+    position: absolute;
+    left: 50%;
+    transform: translateX(-50%);
+    flex: none;
+  }
+}
+
+.hud-timer {
+  font-size: clamp(22px, 2.2vw, 27px);
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: 0.01em;
+  font-variant-numeric: tabular-nums;
+  transition: color 0.3s ease;
+}
+
+.hud-timer.is-low {
+  color: var(--danger);
+  animation: pulse-danger 1s ease-in-out infinite;
+}
+
+@keyframes pulse-danger {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.55; }
+}
+
+.hud-right {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex: none;
+  margin-left: auto;
+  min-width: 0;
+}
+
+.hud-balls {
+  flex: none;
+  align-items: flex-end;
+}
+
+.ball-tray {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 26px;
+}
+
+.ball-chip {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border: 1px solid rgba(255, 255, 255, 0.4);
+  border-radius: 50%;
+  color: #10141c;
+  font-size: 10.5px;
+  font-weight: 800;
+  box-shadow: inset -2px -3px 6px rgba(0, 0, 0, 0.4), 0 2px 6px rgba(0, 0, 0, 0.45);
+  overflow: hidden;
+  transition: width 0.22s var(--ease-out), opacity 0.18s ease, transform 0.18s ease;
+}
+
+.ball-chip > span {
+  position: relative;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: #f7f9fc;
+}
+
+.ball-chip.is-striped {
+  background: #f2f5f9;
+}
+
+.ball-chip.is-striped::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: 9px;
+  transform: translateY(-50%);
+  background: var(--chip-color);
+}
+
+.ball-chip.is-pocketed {
+  width: 0;
+  opacity: 0;
+  border-width: 0;
+  transform: scale(0.4);
+  pointer-events: none;
+}
+
+.hud-actions {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex: none;
+}
+
+/* --- Board -------------------------------------------------------------- */
+
+.board {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  padding: clamp(8px, 1.1vh, 14px) clamp(10px, 1.6vw, 22px) clamp(10px, 1.4vh, 18px);
+}
+
+#table-canvas {
+  display: block;
+  flex: 1 1 auto;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  border-radius: 18px;
+  cursor: crosshair;
+  touch-action: none;
+}
+
+/* --- Settings ----------------------------------------------------------- */
+
+#screen-settings {
+  padding: clamp(18px, 3vh, 30px);
+  overflow-y: auto;
+  overflow-x: hidden;
+  align-items: center;
+  justify-content: center;
+}
+
+.settings-shell {
+  display: flex;
+  flex-direction: column;
+  gap: clamp(16px, 2.2vh, 24px);
+  width: min(900px, 100%);
+  margin: auto;
+  padding: clamp(20px, 2.6vw, 32px);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-xl);
+  background: linear-gradient(158deg, rgba(22, 32, 57, 0.92), rgba(7, 11, 22, 0.95));
+  box-shadow: var(--shadow-lg), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  backdrop-filter: blur(20px);
+}
+
+.settings-head {
+  display: flex;
+  align-items: center;
+  gap: 15px;
+}
+
+.settings-head h2 {
+  margin: 0;
+  font-size: clamp(23px, 2.5vw, 29px);
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+
+.settings-sub {
+  margin: 3px 0 0;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--text-faint);
+}
+
+.settings-groups {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+}
+
+.settings-group {
+  display: flex;
+  flex-direction: column;
+  padding: 14px 18px 6px;
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.028);
+}
+
+.group-audio {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  column-gap: 26px;
+}
+
+.group-title {
+  grid-column: 1 / -1;
+  margin: 0 0 2px;
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  color: var(--cyan);
+  opacity: 0.85;
+}
+
+.setting {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  min-height: 56px;
+  padding: 10px 0;
+  border-top: 1px solid rgba(255, 255, 255, 0.055);
+}
+
+.group-title + .setting {
+  border-top: 0;
+}
+
+.setting-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.setting-label {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.setting-desc {
+  font-size: 11px;
+  color: var(--text-faint);
+}
+
+.setting-slider {
+  gap: 12px;
+}
+
+.setting-slider .setting-text {
+  flex: none;
+  max-width: 46%;
+}
+
+.slider-wrap {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  flex: 1;
+  min-width: 0;
+  max-width: 230px;
+}
+
+.slider-value {
+  flex: none;
+  min-width: 38px;
+  text-align: right;
+  font-size: 11.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-dim);
+}
+
+/* Range input with a filled track (--fill is set by the UI layer). */
+input[type="range"] {
+  --fill: 70%;
+  appearance: none;
+  -webkit-appearance: none;
+  width: 100%;
+  height: 20px;
+  margin: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+input[type="range"]::-webkit-slider-runnable-track {
+  height: 5px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--cyan) 0 var(--fill), rgba(255, 255, 255, 0.13) var(--fill) 100%);
+}
+
+input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 15px;
+  height: 15px;
+  margin-top: -5px;
+  border: 0;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 0 12px rgba(91, 216, 255, 0.75), 0 2px 6px rgba(0, 0, 0, 0.45);
+  transition: transform 0.15s ease;
+}
+
+input[type="range"]:active::-webkit-slider-thumb {
+  transform: scale(1.15);
+}
+
+input[type="range"]::-moz-range-track {
+  height: 5px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.13);
+}
+
+input[type="range"]::-moz-range-progress {
+  height: 5px;
+  border-radius: 999px;
+  background: var(--cyan);
+}
+
+input[type="range"]::-moz-range-thumb {
+  width: 15px;
+  height: 15px;
+  border: 0;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 0 12px rgba(91, 216, 255, 0.75);
+}
+
+input[type="range"]:focus-visible {
+  outline: 2px solid var(--cyan);
+  outline-offset: 4px;
+  border-radius: 999px;
+}
+
+/* Switches */
+.switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  flex: none;
+  padding: 4px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-dim);
+  font: inherit;
+  cursor: pointer;
+}
+
+.switch-track {
+  position: relative;
+  flex: none;
+  width: 46px;
+  height: 26px;
+  border: 1px solid rgba(255, 255, 255, 0.13);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.09);
+  transition: background 0.25s ease, border-color 0.25s ease, box-shadow 0.25s ease;
+}
+
+.switch-thumb {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #c9d5ec;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.5);
+  transition: transform 0.26s var(--ease-spring), background 0.25s ease;
+}
+
+.switch[aria-checked="true"] .switch-track {
+  border-color: transparent;
+  background: linear-gradient(135deg, #22c8f5, #8b7cff);
+  box-shadow: 0 0 18px rgba(91, 216, 255, 0.38);
+}
+
+.switch[aria-checked="true"] .switch-thumb {
+  transform: translateX(20px);
+  background: #ffffff;
+}
+
+.switch-state {
+  min-width: 28px;
+  text-align: left;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--text-faint);
+  transition: color 0.2s ease;
+}
+
+.switch[aria-checked="true"] .switch-state {
+  color: var(--cyan);
+}
+
+.switch:focus-visible {
+  outline: 2px solid var(--cyan);
+  outline-offset: 3px;
+}
+
+.switch:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.settings-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding-top: 2px;
+}
+
+.settings-note {
+  font-size: 11px;
+  letter-spacing: 0.03em;
+  color: var(--text-faint);
+}
+
+#btn-settings-done {
+  min-width: 150px;
+}
+
+.lang-badge-inline {
+  flex: none;
+}
+
+/* --- Overlay ------------------------------------------------------------ */
+
+.overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: grid;
+  place-items: center;
+  padding: 26px;
+  background: rgba(3, 5, 12, 0.68);
+  backdrop-filter: blur(10px);
+  animation: overlay-in 0.2s ease both;
+}
+
+.is-gated .overlay {
+  display: none !important;
+}
+
+@keyframes overlay-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+.overlay-card {
+  width: min(480px, 100%);
+  padding: 32px 32px 26px;
+  border: 1px solid var(--line-strong);
+  border-radius: 24px;
+  background: linear-gradient(165deg, rgba(21, 31, 55, 0.97), rgba(7, 10, 20, 0.98));
+  box-shadow: 0 44px 100px rgba(0, 0, 0, 0.68), inset 0 1px 0 rgba(255, 255, 255, 0.07);
+  text-align: center;
+  animation: card-in 0.28s var(--ease-out) both;
+}
+
+@keyframes card-in {
+  from { opacity: 0; transform: translateY(16px) scale(0.97); }
+  to { opacity: 1; transform: none; }
+}
+
+.overlay-card h3 {
+  margin: 0 0 6px;
+  font-size: clamp(24px, 2.4vw, 28px);
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+
+.overlay-card > p {
+  margin: 0 0 18px;
+  color: var(--text-dim);
+  font-size: 13.5px;
+}
+
+.result-stars {
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+  margin: 8px 0 20px;
+  font-size: 38px;
+  line-height: 1;
+}
+
+.result-stars .star {
+  color: rgba(255, 255, 255, 0.14);
+  transition: color 0.25s ease, transform 0.25s var(--ease-spring);
+}
+
+.result-stars .star.is-earned {
+  color: var(--gold);
+  text-shadow: 0 0 22px rgba(255, 199, 107, 0.65);
+  transform: scale(1.08);
+}
+
+.result-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(90px, 1fr));
+  gap: 10px;
+  margin-bottom: 22px;
+}
+
+.stat {
+  padding: 12px 8px;
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.stat-label {
+  display: block;
+  margin-bottom: 4px;
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--text-faint);
+}
+
+.stat-value {
+  font-size: 19px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.overlay-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+}
+
+.overlay-actions .btn {
+  min-width: 120px;
+  padding: 12px 18px;
+}
+
+/* --- Desktop-only gate -------------------------------------------------- */
+
+.desktop-gate {
+  display: none;
+}
+
+@media (max-width: 767.98px) {
+  #app {
+    display: none;
+  }
+
+  /* The gate has no card: the title, badge and description float directly on
+     the existing cosmic background. The inner column never shrinks below the
+     320px minimum width — narrower viewports scroll horizontally instead
+     (body.is-gated allows the horizontal overflow). */
+  .desktop-gate {
+    /* In-flow (not fixed/absolute) so the 320px minimum actually extends
+       the document's scrollable overflow on narrower viewports; positioned
+       boxes do not contribute to it. The width is border-box (global rule),
+       so min-width: 320px is the full box width including padding. */
+    position: relative;
+    z-index: 100;
+    display: grid;
+    place-items: center;
+    width: 100%;
+    min-width: 320px;
+    height: 100vh;
+    height: 100dvh;
+    padding: 84px 22px 22px;
+  }
+
+  /* The gate's height is exactly one viewport (100dvh). The document must
+     not be taller than that, otherwise a vertical scrollbar appears and
+     eats 22px of the client width in headless/emulated Chrome (and 15px
+     on desktop), which makes a 320px viewport look like it overflows.
+     (overflow-x is handled by the top-of-file gate rules above.) */
+  html.is-gated,
+  html.is-gated body {
+    height: 100%;
+    max-height: 100%;
+  }
+
+  /* Pin the gate to the visual viewport height so the classic-scrollbar
+     width never enters the horizontal budget at exactly 320px. */
+  .desktop-gate {
+    height: 100dvh;
+    max-height: 100dvh;
+  }
+
+  .desktop-gate::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    background:
+      radial-gradient(520px 420px at 50% -6%, rgba(64, 118, 255, 0.22), transparent 62%),
+      radial-gradient(420px 340px at 90% 110%, rgba(150, 90, 255, 0.16), transparent 62%);
+  }
+
+  .gate-inner {
+    /* No min-width here: the 320px minimum lives on .desktop-gate itself.
+       A min-width on the inner column would add the gate's 44px of
+       horizontal padding on top of it (320 + 44 = 364 > 320 viewport). */
+    width: min(430px, 100%);
+    max-height: calc(100dvh - 106px);
+    margin: auto;
+    overflow-y: auto;
+    text-align: center;
+  }
+
+  /* The game title is the hero of the gate: large, in two stacked rows,
+     mirroring the main-menu title treatment (no logo image). */
+  .gate-inner h1 {
+    margin: 0;
+    font-size: clamp(52px, 15vw, 84px);
+    font-weight: 800;
+    line-height: 1.02;
+    letter-spacing: -0.01em;
+  }
+
+  .gate-title-line {
+    display: block;
+  }
+
+  .gate-text {
+    max-width: 360px;
+    margin: 22px auto 0;
+    color: var(--text-dim);
+    font-size: 14.5px;
+    line-height: 1.65;
+  }
+}
+
+/* --- Desktop size adaptations ------------------------------------------ */
+
+@media (max-width: 1080px) {
+  .menu-body {
+    grid-template-columns: minmax(0, 1fr) minmax(280px, 0.9fr);
+    gap: 24px;
+  }
+
+  .progress-rows {
+    grid-template-columns: 1fr;
+  }
+
+  .hud-table {
+    min-width: 112px;
+  }
+
+  .hud-table-row span {
+    max-width: 120px;
+  }
+
+  .ball-chip {
+    width: 23px;
+    height: 23px;
+    font-size: 10px;
+  }
+
+  .ball-chip > span {
+    width: 13px;
+    height: 13px;
+  }
+
+  .ball-tray {
+    gap: 4px;
+  }
+}
+
+@media (max-width: 880px) {
+  .brand-sub {
+    display: none;
+  }
+
+  .hud {
+    gap: 12px;
+    padding: 0 14px;
+  }
+
+  .hud-timer {
+    font-size: 21px;
+  }
+
+  .hud-right {
+    gap: 10px;
+  }
+
+  .btn-icon {
+    width: 38px;
+    height: 38px;
+  }
+
+  .hud-actions {
+    gap: 5px;
+  }
+
+  .ball-chip {
+    width: 21px;
+    height: 21px;
+  }
+
+  .ball-chip > span {
+    width: 12px;
+    height: 12px;
+    font-size: 9px;
+  }
+
+  .settings-groups {
+    grid-template-columns: 1fr;
+  }
+
+  .group-audio {
+    grid-column: auto;
+    grid-template-columns: 1fr;
+    column-gap: 0;
+  }
+}
+
+@media (max-height: 860px) {
+  .menu-title {
+    font-size: clamp(60px, calc(4.2vw + 5.4vh), 108px);
+  }
+
+  .tagline {
+    margin: 14px 0 24px;
+    font-size: 14px;
+  }
+
+  .menu-logo {
+    width: min(104%, 430px);
+  }
+
+  .progress-card {
+    padding: 18px 20px;
+  }
+
+  .progress-number {
+    font-size: 44px;
+  }
+
+  .menu-hints {
+    margin-top: 26px;
+  }
+}
+
+@media (max-height: 720px) {
+  .logo-stage {
+    display: none;
+  }
+
+  .menu-body {
+    padding-top: 4px;
+  }
+
+  .menu-aside {
+    align-items: stretch;
+    max-width: 420px;
+    margin-left: auto;
+  }
+
+  .menu-title {
+    font-size: clamp(52px, calc(3.4vw + 4.4vh), 82px);
+  }
+
+  .tagline {
+    margin: 10px 0 18px;
+    font-size: 13.5px;
+  }
+
+  .btn-lg {
+    padding: 14px 24px;
+  }
+
+  .menu-hints {
+    margin-top: 18px;
+  }
+
+  .progress-card {
+    padding: 16px 18px;
+  }
+
+  .progress-head {
+    margin-bottom: 10px;
+  }
+
+  .progress-rows {
+    margin-top: 12px;
+  }
+
+  .progress-number {
+    font-size: 38px;
+  }
+
+  .settings-shell {
+    padding: 18px 20px;
+    gap: 14px;
+  }
+
+  .setting {
+    min-height: 50px;
+    padding: 8px 0;
+  }
+}
+
+/* Slim scrollbars for the scrolling screens. */
+#screen-levels,
+#screen-settings,
+.gate-inner {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(125, 170, 235, 0.28) transparent;
+}
+
+#screen-levels::-webkit-scrollbar,
+#screen-settings::-webkit-scrollbar,
+.gate-inner::-webkit-scrollbar {
+  width: 9px;
+}
+
+#screen-levels::-webkit-scrollbar-thumb,
+#screen-settings::-webkit-scrollbar-thumb,
+.gate-inner::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: rgba(125, 170, 235, 0.26);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+  }
+}
+
+/* --- Portal link (Go to Universe) ---------------------------------------- */
+/* Single fixed navigation element in the top-left corner, mirrored by the
+   language switch in the top-right of the menu. Both sit on the same
+   --corner-inset grid (see :root) so their edge distances agree exactly.
+   The early-boot lang gate hides the app (not this link's styles) until
+   translations are applied. */
+.portal-link {
+  position: fixed;
+  top: calc(var(--corner-inset-y) + env(safe-area-inset-top, 0px));
+  left: calc(var(--corner-inset-x) + env(safe-area-inset-left, 0px));
+  z-index: 90;
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 46px;
+  padding: 10px 18px 10px 14px;
+  border: 1px solid rgba(125, 195, 255, 0.45);
+  border-radius: 14px;
+  background: linear-gradient(135deg, rgba(61, 200, 246, 0.22), rgba(167, 139, 250, 0.2)), rgba(8, 12, 26, 0.82);
+  color: var(--text);
+  font-size: 13.5px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  text-decoration: none;
+  white-space: nowrap;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45), 0 0 22px rgba(91, 216, 255, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  backdrop-filter: blur(14px);
+  transition: transform 0.2s var(--ease-out), box-shadow 0.2s ease, border-color 0.2s ease;
+}
+.portal-link:hover {
+  transform: translateY(-2px);
+  border-color: rgba(155, 220, 255, 0.75);
+  box-shadow: 0 16px 38px rgba(0, 0, 0, 0.5), 0 0 32px rgba(91, 216, 255, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.18);
+}
+.portal-link:active { transform: translateY(0) scale(0.98); }
+.portal-link:focus-visible { outline: 2px solid var(--cyan); outline-offset: 3px; }
+/* The portal button is only offered from the main menu. Screens flips
+   body.portal-visible as screens change; on the mobile gate it is always
+   shown. The gate class is only set below 768px, so this never leaks onto
+   desktop game screens. */
+body:not(.portal-visible):not(.is-gated) .portal-link {
+  display: none;
+}
+/* On the mobile gate the gate panel itself creates the top stacking layer
+   (z-index: 100) and covers the whole viewport, so the portal link above
+   (z-index: 90) is visible but the gate swallows the click. While gated,
+   lift only this link above the gate panel; desktop stacking is untouched. */
+body.is-gated .portal-link {
+  z-index: 101;
+}
+.portal-arrow {
+  width: 24px; height: 24px; flex: none;
+  filter: drop-shadow(0 0 7px rgba(91, 216, 255, 0.7)) drop-shadow(0 2px 3px rgba(0, 0, 0, 0.45));
+  transition: transform 0.2s var(--ease-out);
+}
+.portal-link:hover .portal-arrow { transform: translateX(-3px); }
+
+/* Gate badge (Desktop Only / Только для компьютера): sits well below the
+   two-line title with a clear gap, above the description. */
+.gate-badge {
+  display: inline-flex; align-items: center; gap: 8px;
+  margin-top: 34px; padding: 9px 20px;
+  border: 1px solid rgba(91, 216, 255, 0.45); border-radius: 999px;
+  background: linear-gradient(135deg, rgba(61, 200, 246, 0.2), rgba(167, 139, 250, 0.18));
+  color: #bdefff; font-size: 11px; font-weight: 700;
+  letter-spacing: 0.18em; text-transform: uppercase;
+  box-shadow: 0 0 20px rgba(91, 216, 255, 0.16);
+}
+/* Gate title mirrors the menu hero gradient (no logo on the gate). */
+#desktop-gate h1 {
+  background: linear-gradient(102deg, #ffffff 12%, #b9ecff 46%, #c4b5fd 96%);
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+}
+
+/* --- Fullscreen welcome --------------------------------------------------- */
+.fs-welcome {
+  position: fixed; inset: 0; z-index: 80;
+  display: grid; place-items: center; padding: 22px;
+  background: radial-gradient(700px 480px at 50% 30%, rgba(91, 216, 255, 0.1), transparent 65%), rgba(3, 5, 12, 0.66);
+  backdrop-filter: blur(10px);
+  animation: overlay-in 0.2s ease both;
+}
+.fs-welcome[hidden] { display: none !important; }
+.is-gated .fs-welcome { display: none !important; }
+.fs-welcome-card {
+  width: min(520px, 100%);
+  padding: 34px 32px 28px;
+  border: 1px solid var(--line-strong); border-radius: 26px;
+  background: linear-gradient(165deg, rgba(24, 38, 68, 0.97), rgba(7, 10, 20, 0.98));
+  box-shadow: 0 44px 100px rgba(0, 0, 0, 0.68), 0 0 46px rgba(91, 216, 255, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  text-align: center;
+  animation: card-in 0.28s var(--ease-out) both;
+}
+.fs-welcome-icon {
+  width: 44px; height: 44px; margin: 0 auto 14px; display: block;
+  fill: none; stroke: var(--cyan); stroke-width: 1.8;
+  stroke-linecap: round; stroke-linejoin: round;
+  filter: drop-shadow(0 0 10px rgba(91, 216, 255, 0.55));
+}
+.fs-welcome-card h2 {
+  margin: 0 0 12px; font-size: clamp(22px, 3vw, 30px); font-weight: 800;
+  letter-spacing: 0.06em;
+  background: linear-gradient(102deg, #ffffff 12%, #b9ecff 50%, #c4b5fd 96%);
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+}
+.fs-welcome-card p { margin: 0 auto 22px; max-width: 430px; color: var(--text-dim); font-size: 14px; line-height: 1.65; }
+.fs-welcome-ok { min-width: 180px; }
+
+/* The language switch sits in the menu's topbar; pin it to the same corner
+   grid as the portal button so both controls share identical edge
+   distances at every width. (Its base padding comes from #screen-menu;
+   the drift this removes is the clamp() viewport scaling.) */
+#screen-menu .topbar .lang-badge {
+  margin-top: calc(var(--corner-inset-y) - var(--menu-pad-y));
+  margin-right: calc(var(--corner-inset-x) - var(--menu-pad-x));
+}
+@media (max-width: 767.98px) {
+  .portal-link { font-size: 12.5px; padding: 9px 14px 9px 11px; }
+}

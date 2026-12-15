@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://ecomsys.github.io/cosmic-billiards/sitemap.xml
