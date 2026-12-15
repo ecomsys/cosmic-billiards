@@ -140,6 +140,24 @@ function translateBody(html, locale) {
   return html;
 }
 
+/**
+ * Anchor every root-absolute href/src at the deployment base exactly once.
+ * Vite already prefixes built paths with the base, and hand-written paths
+ * like "/assets/..." or "/manifest.webmanifest" have none. Strip an
+ * existing base prefix before adding it, so /en/ and /ru/ copies never get
+ * "/cosmic-billiards/cosmic-billiards/assets/..." (the deployed bug).
+ * Protocol-relative ("//...") and off-site absolute URLs are left alone.
+ */
+function anchorAssetPaths(html, basePath) {
+  const rootBase = basePath.endsWith('/') ? basePath : `${basePath}/`;
+  const prefix = rootBase === '/' ? '' : rootBase.replace(/\/$/, '');
+  if (rootBase === '/') return html;
+  return html.replace(/(href|src)="\/(?!\/)([^"]*)"/g, (match, attr, rest) => {
+    const bare = prefix && rest.startsWith(`${prefix.slice(1)}/`) ? rest.slice(prefix.length) : rest;
+    return `${attr}="${rootBase}${bare}"`;
+  });
+}
+
 function applySeo(html, locale, { root: isRoot = false } = {}) {
   const dict = DICTS[locale];
   html = html.replace(/<html lang="[^"]*">/, `<html lang="${locale}">`);
@@ -158,11 +176,14 @@ function applySeo(html, locale, { root: isRoot = false } = {}) {
   html = html.replace('</head>', `    ${block}\n    <meta name="description" content="${escAttr(DICTS[blockLocale].seoDescription)}" />\n  </head>`);
   html = translateBody(html, locale);
   if (!isRoot) {
-    // Language copies live one level deeper; root-absolute asset paths
-    // ("/assets/...", "/manifest.webmanifest", "/src/main.js") must stay
-    // anchored at the deployment base, not at the domain root.
-    const rootBase = base.endsWith('/') ? base : `${base}/`;
-    html = html.replace(/(href|src)="\/(?!\/)/g, `$1="${rootBase}`);
+    // Language copies live one level deeper, so every root-absolute asset
+    // path must stay anchored at the deployment base. Vite has ALREADY put
+    // the base into the built paths ("/cosmic-billiards/assets/..."); writing
+    // the base in front again doubled it to "/cosmic-billiards/cosmic-
+    // billiards/assets/..." and every module/style 404'd on /en/ and /ru/.
+    // anchorAssetPaths strips any existing base prefix first, so the result
+    // carries it exactly once no matter what the input paths look like.
+    html = anchorAssetPaths(html, base);
   }
   return html;
 }
